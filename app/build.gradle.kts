@@ -1,3 +1,5 @@
+import java.net.URL
+
 plugins {
  id("com.android.application")
  id("org.jetbrains.kotlin.android")
@@ -18,7 +20,7 @@ val downloadPersonDetectionModel by tasks.registering {
         val output = modelFile.asFile
         if (!output.exists() || output.length() < 1_000_000L) {
             output.parentFile.mkdirs()
-            val url = java.net.URL("https://storage.googleapis.com/download.tensorflow.org/models/tflite/task_library/object_detection/android/lite-model_efficientdet_lite0_detection_metadata_1.tflite")
+            val url = URL("https://storage.googleapis.com/download.tensorflow.org/models/tflite/task_library/object_detection/android/lite-model_efficientdet_lite0_detection_metadata_1.tflite")
             url.openStream().use { input -> output.outputStream().use { stream -> input.copyTo(stream) } }
             check(output.length() > 1_000_000L) { "TFLite model download was incomplete" }
         }
