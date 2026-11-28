@@ -1,7 +1,7 @@
 name: Build Enemy Vision AI APK
 on:
   push:
-    branches: [ main ]
+    branches: [ main, feature/manual-enemy-annotation ]
   workflow_dispatch:
 permissions:
   contents: read
