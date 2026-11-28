@@ -40,7 +40,8 @@ jobs:
               ("free-fire-31nes", "free-fire-player-detection-qv2t4", 1, "Free Fire Player Detection"),
               ("free-fire-tocvt", "free-fire-jwyoc", 1, "Free Fire Person"),
               ("tthhoa", "arena-of-valor", 14, "Arena of Valor action dataset"),
-              ("khanhromvn", "aov_herodetector", 1, "Lien Quan hero detector"),
+              ("rov-9yqyl", "rov-hero", 4, "ROV / Lien Quan hero dataset"),
+              ("liongis", "wzry", 1, "Honor of Kings hero dataset (cross-game candidate)"),
           ]
 
           summary = ["# Game dataset audit - candidate datasets", ""]
