@@ -18,7 +18,7 @@ import androidx.core.app.NotificationCompat
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.pose.Pose
 import com.google.mlkit.vision.pose.PoseDetection
-import com.google.mlkit.vision.pose.defaults.PoseDetectorOptions
+import com.google.mlkit.vision.pose.accurate.AccuratePoseDetectorOptions
 import java.util.concurrent.atomic.AtomicBoolean
 
 class CaptureService:Service() {
@@ -30,7 +30,10 @@ class CaptureService:Service() {
  private var wm:WindowManager?=null
  private var handler:Handler?=null
  private val busy=AtomicBoolean(false)
- private val detector by lazy { PoseDetection.getClient(PoseDetectorOptions.Builder().setDetectorMode(PoseDetectorOptions.STREAM_MODE).build()) }
+ private val detector by lazy {
+  PoseDetection.getClient(AccuratePoseDetectorOptions.Builder()
+   .setDetectorMode(AccuratePoseDetectorOptions.STREAM_MODE).build())
+ }
  override fun onCreate() {
   super.onCreate()
   val thread=HandlerThread("VisionWorker").apply { start() }; handler=Handler(thread.looper)
