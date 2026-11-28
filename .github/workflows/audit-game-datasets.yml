@@ -1,5 +1,9 @@
 name: Audit game detection datasets
 on:
+  push:
+    branches: [ main ]
+    paths:
+      - ".github/workflows/audit-game-datasets.yml"
   workflow_dispatch:
 permissions:
   contents: read
@@ -55,8 +59,7 @@ jobs:
               names = [str(x) for x in names]
 
               counts = Counter()
-              label_files = list(root.rglob("*.txt"))
-              label_files = [p for p in label_files if "labels" in p.parts]
+              label_files = [p for p in root.rglob("*.txt") if "labels" in p.parts]
               for label_file in label_files:
                   for line in label_file.read_text(encoding="utf-8", errors="ignore").splitlines():
                       parts = line.split()
