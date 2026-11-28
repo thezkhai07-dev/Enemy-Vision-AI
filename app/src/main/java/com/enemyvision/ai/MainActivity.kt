@@ -9,12 +9,16 @@ import android.provider.Settings
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import java.io.File
 
 class MainActivity : AppCompatActivity() {
     private var game = "Liên Quân Mobile"
     private lateinit var status: TextView
     private val requestCode = 4102
+    private val videoPickerCode = 4103
+    private val exportZipCode = 4104
     private var waitingForOverlayPermission = false
+    private var pendingZipFile: File? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -32,7 +36,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         root.addView(text("ENEMY VISION AI", 26f))
-        root.addView(text("Phân tích hình ảnh màn hình • Không đọc bộ nhớ game"))
+        root.addView(text("Phân tích video trận đấu • Tạo dữ liệu huấn luyện AI"))
 
         root.addView(Button(this).apply {
             text = "Trò chơi: Liên Quân Mobile"
@@ -43,7 +47,12 @@ class MainActivity : AppCompatActivity() {
         })
 
         root.addView(Button(this).apply {
-            text = "CẤP QUYỀN & BẮT ĐẦU"
+            text = "CHỌN VIDEO TRẬN ĐẤU"
+            setOnClickListener { chooseGameplayVideo() }
+        })
+
+        root.addView(Button(this).apply {
+            text = "CẤP QUYỀN & BẮT ĐẦU NHẬN DIỆN TRỰC TIẾP"
             setOnClickListener { requestPermissionsAndStart() }
         })
 
@@ -57,8 +66,73 @@ class MainActivity : AppCompatActivity() {
 
         status = text("Trạng thái: Chưa chạy")
         root.addView(status)
-        root.addView(text("Bản thử nghiệm nhận diện dáng người, chưa thể phân biệt chắc chắn địch với đồng đội. Cần dữ liệu và mô hình riêng cho từng game."))
-        setContentView(root)
+        root.addView(text("Phân tích video: lấy 1 khung hình/giây, tối đa 900 ảnh. ZIP xuất ra gồm ảnh và mẫu CSV để gán nhãn nhân vật. Chức năng này không cần quyền chia sẻ màn hình."))
+        root.addView(text("Nhận diện trực tiếp hiện vẫn dùng mô hình COCO person thử nghiệm, chưa được huấn luyện riêng cho Liên Quân."))
+        setContentView(ScrollView(this).apply { addView(root) })
+    }
+
+    private fun chooseGameplayVideo() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "video/*"
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivityForResult(intent, videoPickerCode)
+    }
+
+    private fun processSelectedVideo(uri: Uri) {
+        status.text = "Trạng thái: Đang trích xuất khung hình video..."
+        Thread {
+            val zip = File(cacheDir, "EnemyVision-${System.currentTimeMillis()}.zip")
+            try {
+                val count = VideoDatasetProcessor.createDataset(this, uri, zip) { progress ->
+                    runOnUiThread {
+                        status.text = "Đang xử lý video: $progress%"
+                    }
+                }
+                runOnUiThread {
+                    pendingZipFile = zip
+                    status.text = "Đã trích xuất $count ảnh. Chọn nơi lưu tệp ZIP."
+                    val export = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "application/zip"
+                        putExtra(Intent.EXTRA_TITLE, "EnemyVision-${game.replace(" ", "-")}-dataset.zip")
+                    }
+                    startActivityForResult(export, exportZipCode)
+                }
+            } catch (e: Exception) {
+                zip.delete()
+                runOnUiThread {
+                    status.text = "Không xử lý được video: ${e.message ?: e.javaClass.simpleName}"
+                    Toast.makeText(this, status.text, Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun exportDataset(destination: Uri) {
+        val source = pendingZipFile
+        if (source == null || !source.exists()) {
+            status.text = "Không tìm thấy gói dữ liệu tạm để xuất"
+            return
+        }
+        Thread {
+            try {
+                contentResolver.openOutputStream(destination)?.use { output ->
+                    source.inputStream().use { input -> input.copyTo(output) }
+                } ?: throw IllegalStateException("Không mở được nơi lưu tệp")
+                source.delete()
+                pendingZipFile = null
+                runOnUiThread {
+                    status.text = "Đã xuất bộ dữ liệu ZIP thành công"
+                    Toast.makeText(this, "Đã lưu bộ dữ liệu", Toast.LENGTH_LONG).show()
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    status.text = "Lỗi xuất ZIP: ${e.message ?: e.javaClass.simpleName}"
+                }
+            }
+        }.start()
     }
 
     private fun requestPermissionsAndStart() {
@@ -106,6 +180,25 @@ class MainActivity : AppCompatActivity() {
     @Deprecated("Compatibility")
     override fun onActivityResult(request: Int, result: Int, data: Intent?) {
         super.onActivityResult(request, result, data)
+
+        if (request == videoPickerCode) {
+            if (result == Activity.RESULT_OK && data?.data != null) {
+                processSelectedVideo(data.data!!)
+            } else {
+                status.text = "Đã hủy chọn video"
+            }
+            return
+        }
+
+        if (request == exportZipCode) {
+            if (result == Activity.RESULT_OK && data?.data != null) {
+                exportDataset(data.data!!)
+            } else {
+                status.text = "Đã hủy lưu ZIP; gói tạm vẫn còn trong phiên app"
+            }
+            return
+        }
+
         if (request != requestCode) return
 
         if (result != Activity.RESULT_OK || data == null) {
@@ -122,7 +215,7 @@ class MainActivity : AppCompatActivity() {
             ContextCompat.startForegroundService(this, serviceIntent)
             status.text = "Trạng thái: Đã gửi yêu cầu khởi động nhận diện"
         } catch (e: Exception) {
-            status.text = "Không khởi động được dịch vụ: ${e.message ?: "Lỗi hệ thống"}"
+            status.text = "Không khởi động được dịch vụ: ${e.message ?: e.javaClass.simpleName}"
             Toast.makeText(this, status.text, Toast.LENGTH_LONG).show()
         }
     }
