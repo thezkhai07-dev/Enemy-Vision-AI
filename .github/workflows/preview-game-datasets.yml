@@ -1,0 +1,109 @@
+name: Preview game dataset annotations
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - ".github/workflows/preview-game-datasets.yml"
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install dataset tools
+        run: python -m pip install --upgrade roboflow pillow pyyaml
+      - name: Download candidates and draw annotation previews
+        env:
+          ROBOFLOW_API_KEY: ${{ secrets.ROBOFLOW_API_KEY }}
+        run: |
+          python - <<'PY'
+          import os, random
+          from pathlib import Path
+          from collections import defaultdict
+          from PIL import Image, ImageDraw, ImageFont
+          import yaml
+          from roboflow import Roboflow
+
+          random.seed(7)
+          out = Path("dataset-previews")
+          out.mkdir(exist_ok=True)
+          rf = Roboflow(api_key=os.environ["ROBOFLOW_API_KEY"].strip())
+          projects = [
+              ("free-fire-31nes", "free-fire-player-detection-qv2t4", 1, "Free Fire Player Detection"),
+              ("rov-9yqyl", "rov-hero", 4, "ROV Hero"),
+          ]
+          for workspace, project_name, version_no, title in projects:
+              print(f"Downloading {title}")
+              version = rf.workspace(workspace).project(project_name).version(version_no)
+              dataset = version.download(model_format="yolov8", location=f"/tmp/{project_name}", overwrite=True)
+              root = Path(dataset.location)
+              yamls = list(root.rglob("data.yaml")) or list(root.rglob("*.yaml"))
+              cfg = yaml.safe_load(yamls[0].read_text()) or {}
+              raw_names = cfg.get("names", [])
+              if isinstance(raw_names, dict):
+                  names = [str(raw_names[k]) for k in sorted(raw_names, key=lambda x: int(x))]
+              else:
+                  names = [str(x) for x in raw_names]
+              image_paths = [p for p in root.rglob("*") if p.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"} and "images" in p.parts]
+              samples = []
+              for img_path in image_paths:
+                  label_path = None
+                  parts = list(img_path.parts)
+                  if "images" in parts:
+                      idx = parts.index("images")
+                      candidate = Path(*parts[:idx], "labels", *parts[idx+1:]).with_suffix(".txt")
+                      if candidate.exists():
+                          label_path = candidate
+                  if label_path:
+                      samples.append((img_path, label_path))
+              random.shuffle(samples)
+              selected = samples[:12]
+              if not selected:
+                  print(f"No image/label pairs found for {title}")
+                  continue
+              tiles = []
+              for img_path, label_path in selected:
+                  im = Image.open(img_path).convert("RGB")
+                  draw = ImageDraw.Draw(im)
+                  w, h = im.size
+                  rows = label_path.read_text(errors="ignore").splitlines()
+                  for row in rows:
+                      p = row.split()
+                      if len(p) < 5:
+                          continue
+                      try:
+                          cid = int(float(p[0])); cx, cy, bw, bh = map(float, p[1:5])
+                      except Exception:
+                          continue
+                      x1 = int((cx-bw/2)*w); y1 = int((cy-bh/2)*h)
+                      x2 = int((cx+bw/2)*w); y2 = int((cy+bh/2)*h)
+                      draw.rectangle((x1,y1,x2,y2), outline=(255,40,40), width=max(2,w//500))
+                      label = names[cid] if 0 <= cid < len(names) else str(cid)
+                      draw.text((max(0,x1),max(0,y1-16)), label, fill=(255,255,0))
+                  im.thumbnail((480,270))
+                  tile = Image.new("RGB",(500,310),(28,28,28))
+                  tile.paste(im,((500-im.width)//2,10))
+                  ImageDraw.Draw(tile).text((10,285),img_path.name[:65],fill="white")
+                  tiles.append(tile)
+              cols=2; rows=(len(tiles)+cols-1)//cols
+              sheet=Image.new("RGB",(cols*500,rows*310),(18,18,18))
+              for i,tile in enumerate(tiles):
+                  sheet.paste(tile,((i%cols)*500,(i//cols)*310))
+              safe=project_name.replace("/","-")
+              path=out/f"{safe}-annotation-preview.jpg"
+              sheet.save(path,quality=88)
+              print(f"Saved {path} with {len(selected)} annotated samples; classes={names}")
+          PY
+      - name: Upload annotation preview images
+        uses: actions/upload-artifact@v4
+        with:
+          name: game-dataset-annotation-previews
+          path: dataset-previews/*.jpg
+          if-no-files-found: error
+          retention-days: 14
