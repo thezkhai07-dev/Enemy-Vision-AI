@@ -17,10 +17,8 @@ import android.util.DisplayMetrics
 import android.view.Gravity
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.pose.Pose
-import com.google.mlkit.vision.pose.PoseDetection
-import com.google.mlkit.vision.pose.accurate.AccuratePoseDetectorOptions
+import org.tensorflow.lite.support.image.TensorImage
+import org.tensorflow.lite.task.vision.detector.ObjectDetector
 import java.util.concurrent.atomic.AtomicBoolean
 
 class CaptureService : Service() {
@@ -48,10 +46,15 @@ class CaptureService : Service() {
         }
     }
 
+    // EfficientDet-Lite0 detects multiple COCO objects in one frame.
+    // A low confidence threshold helps retain small or partially visible people.
     private val detectorLazy = lazy {
-        PoseDetection.getClient(
-            AccuratePoseDetectorOptions.Builder()
-                .setDetectorMode(AccuratePoseDetectorOptions.STREAM_MODE)
+        ObjectDetector.createFromFileAndOptions(
+            this,
+            "efficientdet-lite0.tflite",
+            ObjectDetector.ObjectDetectorOptions.builder()
+                .setScoreThreshold(0.12f)
+                .setMaxResults(20)
                 .build()
         )
     }
@@ -90,8 +93,8 @@ class CaptureService : Service() {
             .build()
 
     private fun updateNotification(message: String) {
-        val manager = getSystemService(NotificationManager::class.java)
-        manager.notify(NOTIFICATION_ID, buildNotification(message))
+        getSystemService(NotificationManager::class.java)
+            .notify(NOTIFICATION_ID, buildNotification(message))
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -136,11 +139,8 @@ class CaptureService : Service() {
 
         reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3)
         reader?.setOnImageAvailableListener({ source ->
-            val image = try {
-                source.acquireLatestImage()
-            } catch (_: Exception) {
-                null
-            } ?: return@setOnImageAvailableListener
+            val image = try { source.acquireLatestImage() } catch (_: Exception) { null }
+                ?: return@setOnImageAvailableListener
 
             if (!busy.compareAndSet(false, true)) {
                 image.close()
@@ -148,7 +148,7 @@ class CaptureService : Service() {
             }
 
             if (firstFrame.compareAndSet(false, true)) {
-                updateNotification("Đã nhận khung hình màn hình • Đang phân tích")
+                updateNotification("Đã nhận khung hình • Đang tìm nhiều nhân vật")
             }
 
             handler?.post {
@@ -157,7 +157,7 @@ class CaptureService : Service() {
                 } catch (e: Exception) {
                     try { image.close() } catch (_: Exception) {}
                     busy.set(false)
-                    updateNotification("Lỗi phân tích hình ảnh: ${e.message ?: e.javaClass.simpleName}")
+                    updateNotification("Lỗi xử lý khung hình: ${e.message ?: e.javaClass.simpleName}")
                 }
             } ?: run {
                 image.close()
@@ -191,7 +191,6 @@ class CaptureService : Service() {
     }
 
     private fun analyze(image: Image) {
-        // Save dimensions before closing Image; callbacks must not access a closed Image.
         val imageWidth = image.width
         val imageHeight = image.height
         val plane = image.planes[0]
@@ -204,40 +203,31 @@ class CaptureService : Service() {
         image.close()
 
         try {
-            detector.process(InputImage.fromBitmap(bitmap, 0))
-                .addOnSuccessListener { pose ->
-                    val target = bounds(pose, imageWidth, imageHeight)
-                    val boxes = if (target != null) listOf(target) else emptyList()
-                    overlay?.post {
-                        overlay?.targets = boxes
-                        overlay?.invalidate()
-                    }
-                }
-                .addOnFailureListener { error ->
-                    updateNotification("Lỗi AI: ${error.localizedMessage ?: "không phân tích được ảnh"}")
-                }
-                .addOnCompleteListener {
-                    bitmap.recycle()
-                    busy.set(false)
-                }
+            val results = detector.detect(TensorImage.fromBitmap(bitmap))
+            val targets = results.mapNotNull { detection ->
+                val person = detection.categories
+                    .filter { it.label.equals("person", ignoreCase = true) }
+                    .maxByOrNull { it.score }
+                    ?: return@mapNotNull null
+
+                val box = RectF(detection.boundingBox)
+                if (box.width() < 8f || box.height() < 12f) return@mapNotNull null
+                DetectedTarget(box)
+            }
+
+            overlay?.post {
+                overlay?.targets = targets
+                overlay?.invalidate()
+            }
+            if (targets.isNotEmpty()) {
+                updateNotification("Đang theo dõi ${targets.size} mục tiêu giống người")
+            }
         } catch (e: Exception) {
+            updateNotification("Lỗi AI nhận diện: ${e.message ?: e.javaClass.simpleName}")
+        } finally {
             bitmap.recycle()
             busy.set(false)
-            updateNotification("Không chạy được bộ nhận diện: ${e.message ?: e.javaClass.simpleName}")
         }
-    }
-
-    private fun bounds(pose: Pose, width: Int, height: Int): DetectedTarget? {
-        val points = pose.allPoseLandmarks.filter { it.inFrameLikelihood > 0.45f }
-        if (points.size < 5) return null
-
-        val left = points.minOf { it.position.x }.coerceIn(0f, width.toFloat())
-        val right = points.maxOf { it.position.x }.coerceIn(0f, width.toFloat())
-        val top = points.minOf { it.position.y }.coerceIn(0f, height.toFloat())
-        val bottom = points.maxOf { it.position.y }.coerceIn(0f, height.toFloat())
-
-        if (right - left < 24f || bottom - top < 48f) return null
-        return DetectedTarget(RectF(left, top, right, bottom))
     }
 
     override fun onDestroy() {
@@ -245,7 +235,7 @@ class CaptureService : Service() {
         reader?.close()
         projection?.unregisterCallback(projectionCallback)
         projection?.stop()
-        overlay?.let { wm?.removeView(it) }
+        overlay?.let { try { wm?.removeView(it) } catch (_: Exception) {} }
         if (detectorLazy.isInitialized()) {
             try { detector.close() } catch (_: Exception) {}
         }
