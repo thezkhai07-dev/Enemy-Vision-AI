@@ -10,7 +10,7 @@ permissions:
 jobs:
   audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -18,7 +18,7 @@ jobs:
           python-version: '3.11'
       - name: Install dataset tools
         run: python -m pip install --upgrade roboflow pyyaml
-      - name: Download and inspect public datasets
+      - name: Download and inspect candidate datasets
         env:
           ROBOFLOW_API_KEY: ${{ secrets.ROBOFLOW_API_KEY }}
         run: |
@@ -35,58 +35,69 @@ jobs:
 
           rf = Roboflow(api_key=key)
           projects = [
-              ("vietnam-national-university-vtwut", "freefire", 1, "Free Fire"),
-              ("tthhoa", "arena-of-valor", 14, "Arena of Valor / Lien Quan"),
+              ("vietnam-national-university-vtwut", "freefire", 1, "Free Fire VNU"),
+              ("vishals-workspace-iusyq", "free-fire-project-rswir-dt6bl", 1, "Free Fire Project (Players/head labels)"),
+              ("free-fire-31nes", "free-fire-player-detection-qv2t4", 1, "Free Fire Player Detection"),
+              ("free-fire-tocvt", "free-fire-jwyoc", 1, "Free Fire Person"),
+              ("tthhoa", "arena-of-valor", 14, "Arena of Valor action dataset"),
+              ("khanhromvn", "aov_herodetector", 1, "Lien Quan hero detector"),
           ]
 
-          summary = ["# Game dataset audit", ""]
+          summary = ["# Game dataset audit - candidate datasets", ""]
           for workspace, project_name, version_number, display_name in projects:
-              print(f"Inspecting {display_name} ({workspace}/{project_name}/{version_number})")
-              project = rf.workspace(workspace).project(project_name)
-              version = project.version(version_number)
-              destination = Path("/tmp/game-datasets") / f"{project_name}-{version_number}"
-              dataset = version.download(model_format="yolov8", location=str(destination), overwrite=True)
-              root = Path(dataset.location)
-              yaml_files = list(root.rglob("data.yaml"))
-              if not yaml_files:
-                  yaml_files = list(root.rglob("*.yaml"))
-              if not yaml_files:
-                  raise RuntimeError(f"No dataset YAML found for {display_name}")
-              config = yaml.safe_load(yaml_files[0].read_text(encoding="utf-8"))
-              names = config.get("names", [])
-              if isinstance(names, dict):
-                  names = [names[k] for k in sorted(names, key=lambda x: int(x))]
-              names = [str(x) for x in names]
-
-              counts = Counter()
-              label_files = [p for p in root.rglob("*.txt") if "labels" in p.parts]
-              for label_file in label_files:
-                  for line in label_file.read_text(encoding="utf-8", errors="ignore").splitlines():
-                      parts = line.split()
-                      if not parts:
-                          continue
-                      try:
-                          class_id = int(float(parts[0]))
-                      except ValueError:
-                          continue
-                      counts[class_id] += 1
-
-              image_files = [p for p in root.rglob("*") if p.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"}]
-              summary.extend([
-                  f"## {display_name}",
-                  f"- Dataset: `{workspace}/{project_name}/{version_number}`",
-                  f"- Images downloaded: **{len(image_files)}**",
-                  f"- Label files: **{len(label_files)}**",
-                  f"- Classes: **{len(names)}**",
-              ])
-              for class_id, class_name in enumerate(names):
-                  summary.append(f"- {class_name}: {counts.get(class_id, 0)} labeled objects")
-              summary.append("")
-
-              print(f"{display_name}: {len(image_files)} images, {len(label_files)} label files")
-              print("Classes:", ", ".join(names))
-              print("Object counts:", dict(counts))
+              print(f"\n=== Inspecting {display_name} ({workspace}/{project_name}/{version_number}) ===")
+              try:
+                  project = rf.workspace(workspace).project(project_name)
+                  version = project.version(version_number)
+                  destination = Path("/tmp/game-datasets") / f"{project_name}-{version_number}"
+                  dataset = version.download(model_format="yolov8", location=str(destination), overwrite=True)
+                  root = Path(dataset.location)
+                  yaml_files = list(root.rglob("data.yaml")) or list(root.rglob("*.yaml"))
+                  if not yaml_files:
+                      raise RuntimeError("No dataset YAML found")
+                  yaml_path = yaml_files[0]
+                  config = yaml.safe_load(yaml_path.read_text(encoding="utf-8")) or {}
+                  raw_names = config.get("names", [])
+                  if isinstance(raw_names, dict):
+                      names = [str(raw_names[k]) for k in sorted(raw_names, key=lambda x: int(x))]
+                  else:
+                      names = [str(x) for x in raw_names]
+                  counts = Counter()
+                  label_files = [p for p in root.rglob("*.txt") if "labels" in p.parts]
+                  samples = []
+                  for label_file in label_files:
+                      for line in label_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+                          parts = line.split()
+                          if not parts:
+                              continue
+                          try:
+                              class_id = int(float(parts[0]))
+                          except ValueError:
+                              continue
+                          counts[class_id] += 1
+                          if len(samples) < 8:
+                              samples.append(" ".join(parts[:5]))
+                  image_files = [p for p in root.rglob("*") if p.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"}]
+                  summary.extend([
+                      f"## {display_name}",
+                      f"- Dataset: `{workspace}/{project_name}/{version_number}`",
+                      f"- Images: **{len(image_files)}**",
+                      f"- Label files: **{len(label_files)}**",
+                      f"- Class names exactly as exported: `{names}`",
+                      f"- Object counts by class ID: `{dict(sorted(counts.items()))}`",
+                      f"- Example YOLO labels: `{samples}`",
+                      ""
+                  ])
+                  print("Image count:", len(image_files), "| Label files:", len(label_files))
+                  print("Raw YAML names:", repr(raw_names))
+                  print("Resolved class names:", repr(names))
+                  print("Object counts by class ID:", dict(sorted(counts.items())))
+                  print("Example YOLO label rows:", samples)
+              except Exception as exc:
+                  message = f"{type(exc).__name__}: {exc}"
+                  print("DATASET CHECK FAILED:", message)
+                  summary.extend([f"## {display_name}", f"- Check failed: `{message}`", ""])
 
           Path(os.environ["GITHUB_STEP_SUMMARY"]).write_text("\n".join(summary), encoding="utf-8")
-          print("Dataset audit completed. No model weights or app source were changed.")
+          print("\nCandidate dataset audit finished. No app source or model weights were changed.")
           PY
