@@ -1,6 +1,7 @@
 package com.enemyvision.ai
 
 import android.net.Uri
+import android.content.Context
 import androidx.documentfile.provider.DocumentFile
 import java.util.Locale
 
@@ -18,10 +19,8 @@ object GameDataScanner {
     private const val MAX_FILES = 8000
     private const val MAX_DEPTH = 12
 
-    fun scan(treeUri: Uri, resolver: android.content.ContentResolver): Result {
-        val root = DocumentFile.fromTreeUri(
-            resolver.contextOrNull(), treeUri
-        )
+    fun scan(context: Context, treeUri: Uri): Result {
+        val root = DocumentFile.fromTreeUri(context, treeUri)
         return scanRoot(root)
     }
 
