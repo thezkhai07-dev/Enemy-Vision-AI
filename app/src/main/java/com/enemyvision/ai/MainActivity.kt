@@ -17,6 +17,9 @@ class MainActivity : AppCompatActivity() {
     private val requestCode = 4102
     private val videoPickerCode = 4103
     private val exportZipCode = 4104
+    private val gameFolderPickerCode = 4105
+    private val reportSaveCode = 4106
+    private var pendingScanReport: String? = null
     private var waitingForOverlayPermission = false
     private var pendingZipFile: File? = null
 
@@ -52,6 +55,11 @@ class MainActivity : AppCompatActivity() {
         })
 
         root.addView(Button(this).apply {
+            text = "CHỌN THƯ MỤC DATA GAME & QUÉT TÀI NGUYÊN"
+            setOnClickListener { chooseGameDataFolder() }
+        })
+
+        root.addView(Button(this).apply {
             text = "CẤP QUYỀN & BẮT ĐẦU NHẬN DIỆN TRỰC TIẾP"
             setOnClickListener { requestPermissionsAndStart() }
         })
@@ -66,9 +74,72 @@ class MainActivity : AppCompatActivity() {
 
         status = text("Trạng thái: Chưa chạy")
         root.addView(status)
+        root.addView(text("Quét Data game: chọn thư mục bằng bộ chọn Android. App chỉ liệt kê tệp có thể đọc, không sửa hoặc giải nén dữ liệu gốc. Android có thể chặn Android/data và Android/obb. Báo cáo CSV có thể xuất để kiểm tra tài nguyên." ))
         root.addView(text("Phân tích video: lấy 1 khung hình/giây, tối đa 900 ảnh. ZIP xuất ra gồm ảnh và mẫu CSV để gán nhãn nhân vật. Chức năng này không cần quyền chia sẻ màn hình."))
         root.addView(text("Nhận diện trực tiếp hiện vẫn dùng mô hình COCO person thử nghiệm, chưa được huấn luyện riêng cho Liên Quân."))
         setContentView(ScrollView(this).apply { addView(root) })
+    }
+
+    private fun chooseGameDataFolder() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        startActivityForResult(intent, gameFolderPickerCode)
+    }
+
+    private fun scanGameDataFolder(uri: Uri, grantedFlags: Int) {
+        try {
+            contentResolver.takePersistableUriPermission(
+                uri, grantedFlags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            )
+        } catch (_: Exception) { }
+        status.text = "Đang quét thư mục game..."
+        Thread {
+            try {
+                val result = GameDataScanner.scan(this, uri)
+                val report = buildString {
+                    appendLine("ENEMY VISION AI - GAME DATA SCAN")
+                    appendLine("Files scanned: ${result.scanned}")
+                    appendLine("Images: ${result.images}")
+                    appendLine("Archives/game data: ${result.archives}")
+                    appendLine("Models/binaries: ${result.models}")
+                    appendLine("Other: ${result.other}")
+                    appendLine("Inaccessible folders: ${result.inaccessible}")
+                    appendLine("Note: file listing only; contents are not decoded or modified.")
+                    appendLine()
+                    append(result.csv)
+                }
+                runOnUiThread {
+                    pendingScanReport = report
+                    status.text = "Quét xong: ${result.scanned} tệp • ảnh ${result.images} • gói dữ liệu ${result.archives} • nhị phân ${result.models}. Chọn nơi lưu báo cáo."
+                    val save = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "text/csv"
+                        putExtra(Intent.EXTRA_TITLE, "EnemyVision-GameData-Inventory.csv")
+                    }
+                    startActivityForResult(save, reportSaveCode)
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    status.text = "Không quét được thư mục: ${e.message ?: e.javaClass.simpleName}"
+                    Toast.makeText(this, status.text, Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun saveScanReport(uri: Uri) {
+        val report = pendingScanReport ?: return
+        Thread {
+            try {
+                contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(report) }
+                    ?: throw IllegalStateException("Không mở được tệp báo cáo")
+                pendingScanReport = null
+                runOnUiThread { status.text = "Đã lưu báo cáo quét Data game (CSV)" }
+            } catch (e: Exception) {
+                runOnUiThread { status.text = "Lỗi lưu báo cáo: ${e.message ?: e.javaClass.simpleName}" }
+            }
+        }.start()
     }
 
     private fun chooseGameplayVideo() {
@@ -180,6 +251,24 @@ class MainActivity : AppCompatActivity() {
     @Deprecated("Compatibility")
     override fun onActivityResult(request: Int, result: Int, data: Intent?) {
         super.onActivityResult(request, result, data)
+
+        if (request == gameFolderPickerCode) {
+            if (result == Activity.RESULT_OK && data?.data != null) {
+                scanGameDataFolder(data.data!!, data.flags)
+            } else {
+                status.text = "Đã hủy chọn thư mục Data game"
+            }
+            return
+        }
+
+        if (request == reportSaveCode) {
+            if (result == Activity.RESULT_OK && data?.data != null) {
+                saveScanReport(data.data!!)
+            } else {
+                status.text = "Đã hủy lưu báo cáo CSV"
+            }
+            return
+        }
 
         if (request == videoPickerCode) {
             if (result == Activity.RESULT_OK && data?.data != null) {
