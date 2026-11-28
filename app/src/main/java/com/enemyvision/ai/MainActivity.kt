@@ -50,6 +50,13 @@ class MainActivity : AppCompatActivity() {
         })
 
         root.addView(Button(this).apply {
+            text = "THÊM ẢNH & KHOANH VÙNG ĐỊCH"
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, EnemyAnnotationActivity::class.java).putExtra("game", game))
+            }
+        })
+
+        root.addView(Button(this).apply {
             text = "CHỌN VIDEO TRẬN ĐẤU"
             setOnClickListener { chooseGameplayVideo() }
         })
