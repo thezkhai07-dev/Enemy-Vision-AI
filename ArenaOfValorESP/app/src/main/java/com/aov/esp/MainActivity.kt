@@ -12,6 +12,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import java.io.File
 
 class MainActivity : Activity() {
     private lateinit var status: TextView
@@ -120,9 +121,47 @@ class MainActivity : Activity() {
                 status.text = "Bạn đã từ chối chia sẻ màn hình."
             }
         } else if (requestCode == 4103 && resultCode == RESULT_OK && data != null) {
-            val count = data.clipData?.itemCount ?: if (data.data != null) 1 else 0
-            Toast.makeText(this, "Đã chọn $count ảnh. Hãy gửi các ảnh đó trong cuộc trò chuyện để gán nhãn và huấn luyện.", Toast.LENGTH_LONG).show()
+            importTrainingImages(data)
         }
+    }
+
+    private fun importTrainingImages(data: Intent) {
+        val uris = mutableListOf<Uri>()
+        data.clipData?.let { clip ->
+            for (i in 0 until clip.itemCount) uris.add(clip.getItemAt(i).uri)
+        } ?: data.data?.let { uris.add(it) }
+
+        if (uris.isEmpty()) {
+            Toast.makeText(this, "Không có ảnh được chọn", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        Thread {
+            var saved = 0
+            val folder = File(filesDir, "training/inbox").apply { mkdirs() }
+            uris.forEachIndexed { index, uri ->
+                try {
+                    val ext = when (contentResolver.getType(uri)) {
+                        "image/png" -> "png"
+                        "image/webp" -> "webp"
+                        else -> "jpg"
+                    }
+                    val output = File(folder, "aov_sample_${System.currentTimeMillis()}_${index}.$ext")
+                    contentResolver.openInputStream(uri)?.use { input ->
+                        output.outputStream().use { out -> input.copyTo(out) }
+                    } ?: throw IllegalStateException("Không đọc được ảnh")
+                    if (output.length() > 0L) saved++ else output.delete()
+                } catch (_: Exception) { }
+            }
+            runOnUiThread {
+                Toast.makeText(
+                    this,
+                    "Đã nhập $saved/${uris.size} ảnh vào bộ dữ liệu mẫu trong ứng dụng.",
+                    Toast.LENGTH_LONG
+                ).show()
+                status.text = "Ảnh huấn luyện đã lưu: $saved\nThư mục nội bộ: training/inbox\nModel AI: chờ gán nhãn và huấn luyện."
+            }
+        }.start()
     }
 
     override fun onResume() {
