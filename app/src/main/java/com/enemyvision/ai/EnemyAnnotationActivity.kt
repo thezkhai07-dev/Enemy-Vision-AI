@@ -157,7 +157,8 @@ class EnemyAnnotationActivity : AppCompatActivity() {
 
     private fun saveAnnotation() {
         val bitmap = canvasView.currentBitmap
-        val boxes = canvasView.boxes
+        val boxes = canvasView.boxes.toList()
+        val boxCount = boxes.size
         if (bitmap == null) {
             Toast.makeText(this, "Hãy chọn ảnh trước", Toast.LENGTH_SHORT).show()
             return
@@ -188,7 +189,7 @@ class EnemyAnnotationActivity : AppCompatActivity() {
             File(base, "classes.txt").writeText("enemy\n")
             canvasView.clearBoxes()
             refreshInfo()
-            Toast.makeText(this, "Đã lưu ảnh và ${boxes.size} nhãn địch", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Đã lưu ảnh và $boxCount nhãn địch", Toast.LENGTH_LONG).show()
         } catch (e: Exception) {
             Toast.makeText(this, "Lỗi lưu nhãn: ${e.message}", Toast.LENGTH_LONG).show()
         }
@@ -234,6 +235,8 @@ class EnemyAnnotationActivity : AppCompatActivity() {
             private set
         val boxes = mutableListOf<RectF>()
         private var activeBox: RectF? = null
+        private var anchorX = 0f
+        private var anchorY = 0f
         private val imageRect = RectF()
         private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         private val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -327,7 +330,9 @@ class EnemyAnnotationActivity : AppCompatActivity() {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     val point = toBitmapPoint(event.x, event.y) ?: return false
-                    activeBox = RectF(point.first, point.second, point.first, point.second)
+                    anchorX = point.first
+                    anchorY = point.second
+                    activeBox = RectF(anchorX, anchorY, anchorX, anchorY)
                     parent?.requestDisallowInterceptTouchEvent(true)
                     invalidate()
                     return true
@@ -339,15 +344,10 @@ class EnemyAnnotationActivity : AppCompatActivity() {
                         val y = ((event.y - imageRect.top) / imageRect.height()) * bitmap.height
                         x.coerceIn(0f, bitmap.width.toFloat()) to y.coerceIn(0f, bitmap.height.toFloat())
                     }
-                    activeBox?.right = point.first
-                    activeBox?.bottom = point.second
-                    activeBox?.let {
-                        val l = min(it.left, it.right)
-                        val r = max(it.left, it.right)
-                        val t = min(it.top, it.bottom)
-                        val b = max(it.top, it.bottom)
-                        it.set(l, t, r, b)
-                    }
+                    activeBox?.set(
+                        min(anchorX, point.first), min(anchorY, point.second),
+                        max(anchorX, point.first), max(anchorY, point.second)
+                    )
                     invalidate()
                     return true
                 }
