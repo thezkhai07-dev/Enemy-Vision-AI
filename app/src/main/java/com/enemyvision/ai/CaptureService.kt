@@ -48,13 +48,14 @@ class CaptureService : Service() {
         }
     }
 
-    private val detector by lazy {
+    private val detectorLazy = lazy {
         PoseDetection.getClient(
             AccuratePoseDetectorOptions.Builder()
                 .setDetectorMode(AccuratePoseDetectorOptions.STREAM_MODE)
                 .build()
         )
     }
+    private val detector by detectorLazy
 
     override fun onCreate() {
         super.onCreate()
@@ -245,7 +246,7 @@ class CaptureService : Service() {
         projection?.unregisterCallback(projectionCallback)
         projection?.stop()
         overlay?.let { wm?.removeView(it) }
-        if (this::class.java != null) {
+        if (detectorLazy.isInitialized()) {
             try { detector.close() } catch (_: Exception) {}
         }
         handler?.looper?.quitSafely()
