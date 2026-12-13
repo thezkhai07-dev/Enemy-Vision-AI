@@ -1,15 +1,19 @@
-# AOV Map Assistant
+# Enemy Vision AI — Last-Seen Tracker
 
-Android utility companion for Liên Quân Mobile. Provides manual tactical reminders, jungle timers, and an in-app minimap layout preview.
+Android companion app for Arena of Valor / Liên Quân tactical note-taking.
 
 ## Features
-- Manual objective countdown timers.
-- Optional in-app tactical reminder toggles.
-- Minimap preview size controls.
-- Team tactical notes.
+- Track up to five enemy heroes manually.
+- Record the last area where each enemy was actually seen.
+- Record an observed direction and show elapsed time since they disappeared from vision.
+- Display cautious freshness labels: recent, getting old, or stale.
+- Simple lane/jungle reference map.
 
 ## Fair-play and privacy
-No game-memory access, injection, packet interception, game-file modification, screen capture, or hidden-enemy inference. No fog-of-war bypass or tracking of unseen opponents. Timers are started and reset manually.
+This app does **not** reveal hidden enemies or bypass Fog of War. It does not connect to the game, inspect memory or files, capture the screen, inject code, hook game functions, or intercept network traffic. All enemy information is entered manually by the player. Any route note is an observation, not a live location or guaranteed prediction.
 
-## Build
-GitHub Actions builds a debug APK on pushes to main and on manual dispatch. Download the AOV-Map-Assistant-debug artifact from the completed workflow run.
+## Build APK
+The GitHub Actions workflow builds a debug APK on pushes to `main`. Open the Actions tab, select **Build Enemy Vision AI APK**, and download the `Enemy-Vision-AI-debug` artifact from a successful run.
+
+## Requirements
+- Android 8.0 (API 26) or newer.

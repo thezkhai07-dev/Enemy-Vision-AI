@@ -1,32 +1,49 @@
 package com.axiom.aovmap
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.os.Bundle
-import android.os.CountDownTimer
+import android.os.Handler
+import android.os.Looper
 import android.graphics.Color
 import android.graphics.Typeface
 import android.view.Gravity
 import android.view.View
 import android.widget.*
-import java.util.Locale
 
 class MainActivity : Activity() {
-    private val timers = mutableMapOf<String, CountDownTimer>()
-    private val labels = mutableMapOf<String, TextView>()
-    private lateinit var root: LinearLayout
-    private lateinit var preview: TextView
-    private val bg = Color.rgb(13, 19, 29)
+    private val handler = Handler(Looper.getMainLooper())
+    private val trackers = mutableListOf<EnemyTracker>()
+    private val bg = Color.rgb(12, 18, 27)
     private val panel = Color.rgb(24, 34, 48)
-    private val green = Color.rgb(25, 205, 132)
+    private val green = Color.rgb(31, 210, 139)
     private val white = Color.WHITE
-    private val muted = Color.rgb(170, 184, 201)
+    private val muted = Color.rgb(169, 184, 201)
+    private val zones = listOf("Đường Tà thần", "Đường giữa", "Đường Rồng", "Sông", "Rừng phía Tà thần", "Rừng phía Rồng", "Gần trụ đồng minh", "Không xác định")
+    private val routes = listOf("Chưa rõ hướng", "Về phía Tà thần", "Về phía Rồng", "Ra đường giữa", "Lùi về trụ địch", "Di chuyển trong rừng")
+
+    private data class EnemyTracker(
+        val number: Int,
+        val hero: EditText,
+        val zone: Spinner,
+        val route: Spinner,
+        val status: TextView,
+        var lastSeenAt: Long? = null,
+        var lastSeenZone: String = "",
+        var lastRoute: String = ""
+    )
+
+    private val refresh = object : Runnable {
+        override fun run() {
+            trackers.forEach { updateStatus(it) }
+            handler.postDelayed(this, 1000L)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        root = LinearLayout(this).apply {
+        val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(24), dp(18), dp(28))
+            setPadding(dp(18), dp(22), dp(18), dp(28))
             setBackgroundColor(bg)
         }
         setContentView(ScrollView(this).apply {
@@ -34,186 +51,163 @@ class MainActivity : Activity() {
             addView(root)
         })
 
-        addText("AOV MAP ASSISTANT", 25f, green, true)
-        addText("TACTICAL COMPANION  •  FAIR-PLAY TOOLS", 11f, muted, true)
-        gap(18)
-        section("TACTICAL ALERTS")
-        addText("Nhắc nhở thủ công, không đọc trạng thái trận đấu.", 13f, muted)
-        addSwitch("Nhắc mục tiêu lớn", true)
-        addSwitch("Nhắc kiểm tra bụi cỏ", false)
-        addSwitch("Nhắc phối hợp giao tranh", true)
-
-        gap(14)
-        section("JUNGLE TIMER")
-        addText("Nhấn BẮT ĐẦU khi bạn xác nhận mục tiêu xuất hiện hoặc bị hạ.", 13f, muted)
-        timerCard("Rồng", 120)
-        timerCard("Tà thần", 240)
-        timerCard("Bùa lợi", 90)
-
-        gap(14)
-        section("MINIMAP CUSTOMIZATION")
-        addText("Bản xem trước trong ứng dụng, không phủ lên hoặc chỉnh sửa giao diện game.", 13f, muted)
-        preview = TextView(this).apply {
-            text = "◉ ĐỒNG ĐỘI                 MỤC TIÊU ◉\n\n       BẢN ĐỒ CHIẾN THUẬT\n\n◉ KHU VỰC RỪNG                 ĐƯỜNG"
+        text(root, "ENEMY VISION AI", 26f, green, true)
+        text(root, "LAST-SEEN TRACKER  •  FAIR-PLAY ASSISTANT", 11f, muted, true)
+        gap(root, 8)
+        text(root, "Theo dõi thông tin bạn đã tự nhìn thấy và nhập vào. Ứng dụng KHÔNG đọc game, không nhìn xuyên sương mù và không biết vị trí hiện tại của địch.", 14f, white)
+        gap(root, 14)
+        section(root, "BẢN ĐỒ KHU VỰC")
+        text(root, "Sơ đồ tham khảo để ghi nhớ khu vực cuối cùng phát hiện đối thủ:", 12f, muted)
+        val map = TextView(this).apply {
+            text = "          TÀ THẦN\n     [RỪNG TRÊN]\n\nĐƯỜNG TRÊN  ─────────\n          │       │\n       SÔNG ───────\n          │       │\nĐƯỜNG GIỮA ────────\n          │       │\n     [RỪNG DƯỚI]\nĐƯỜNG RỒNG ─────────\n             RỒNG"
             gravity = Gravity.CENTER
             textSize = 13f
-            setTextColor(white)
-            setPadding(dp(12), dp(22), dp(12), dp(22))
-            setBackgroundColor(Color.rgb(35, 65, 58))
+            typeface = Typeface.MONOSPACE
+            setTextColor(Color.rgb(185, 230, 208))
+            setPadding(dp(10), dp(14), dp(10), dp(14))
+            setBackgroundColor(Color.rgb(27, 59, 52))
         }
-        root.addView(preview, matchWidth())
-        addText("Kích thước bản xem trước", 13f, muted)
-        root.addView(SeekBar(this).apply {
-            max = 100
-            progress = 60
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
-                    preview.textSize = 9f + value.coerceAtLeast(20) / 12f
+        root.addView(map, matchWidth())
+        gap(root, 14)
+        section(root, "5 VỊ TRÍ CUỐI CÙNG ĐÃ THẤY")
+        text(root, "Chọn tướng, khu vực và hướng di chuyển quan sát được. Bấm GHI NHẬN khi đối thủ vừa khuất tầm nhìn.", 12f, muted)
+
+        for (i in 1..5) {
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(13), dp(12), dp(13), dp(12))
+                setBackgroundColor(panel)
+            }
+            text(card, "ĐỐI THỦ " + i, 15f, green, true)
+            val hero = EditText(this).apply {
+                hint = "Tên tướng (ví dụ: Nakroth)"
+                setSingleLine(true)
+                textSize = 14f
+                setTextColor(white)
+                setHintTextColor(muted)
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+            }
+            card.addView(hero, matchWidth())
+            text(card, "Khu vực cuối cùng nhìn thấy", 12f, muted)
+            val zone = spinner(zones)
+            card.addView(zone, matchWidth())
+            text(card, "Hướng di chuyển quan sát được", 12f, muted)
+            val route = spinner(routes)
+            card.addView(route, matchWidth())
+            val status = TextView(this).apply {
+                text = "Chưa có dữ liệu — hãy tự ghi nhận khi nhìn thấy tướng địch."
+                textSize = 12f
+                setTextColor(white)
+                setPadding(0, dp(9), 0, dp(9))
+            }
+            card.addView(status, matchWidth())
+            val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            val mark = Button(this).apply {
+                text = "GHI NHẬN MẤT TẦM NHÌN"
+                setOnClickListener {
+                    val selectedHero = hero.text.toString().trim()
+                    if (selectedHero.isEmpty()) {
+                        Toast.makeText(this@MainActivity, "Nhập tên tướng trước nhé.", Toast.LENGTH_SHORT).show()
+                    } else {
+                        val item = trackers.first { it.number == i }
+                        item.lastSeenAt = System.currentTimeMillis()
+                        item.lastSeenZone = zone.selectedItem.toString()
+                        item.lastRoute = route.selectedItem.toString()
+                        updateStatus(item)
+                        Toast.makeText(this@MainActivity, "Đã lưu vị trí cuối cùng nhìn thấy của " + selectedHero + ".", Toast.LENGTH_SHORT).show()
+                    }
                 }
-                override fun onStartTrackingTouch(bar: SeekBar?) {}
-                override fun onStopTrackingTouch(bar: SeekBar?) {}
-            })
-        })
-
-        gap(14)
-        section("TEAM NOTES")
-        addText("Ghi chú nhanh để phối hợp với đồng đội.", 13f, muted)
-        val notes = Button(this).apply {
-            text = "MỞ GHI CHÚ CHIẾN THUẬT"
-            setOnClickListener {
-                val edit = EditText(this@MainActivity).apply {
-                    hint = "Ví dụ: tập trung mục tiêu, chờ đồng đội..."
-                    setTextColor(white)
-                    setHintTextColor(muted)
+            }
+            styleButton(mark)
+            val clear = Button(this).apply {
+                text = "XÓA"
+                setOnClickListener {
+                    val item = trackers.first { it.number == i }
+                    item.lastSeenAt = null
+                    item.status.text = "Đã xóa dữ liệu theo dõi."
                 }
-                AlertDialog.Builder(this@MainActivity)
-                    .setTitle("Ghi chú đội")
-                    .setView(edit)
-                    .setPositiveButton("LƯU") { _, _ -> toast("Đã lưu ghi chú trong phiên hiện tại.") }
-                    .setNegativeButton("ĐÓNG", null)
-                    .show()
             }
+            actions.addView(mark, LinearLayout.LayoutParams(0, dp(48), 1f))
+            actions.addView(clear, LinearLayout.LayoutParams(dp(72), dp(48)))
+            card.addView(actions)
+            root.addView(card, matchWidth())
+            gap(root, 10)
+            trackers.add(EnemyTracker(i, hero, zone, route, status))
         }
-        styleButton(notes)
-        root.addView(notes, matchWidth())
-        gap(18)
-        addText("Ứng dụng không cung cấp tầm nhìn xuyên sương mù, không định vị đối thủ ẩn và không can thiệp tiến trình Liên Quân.", 12f, muted)
+
+        gap(root, 8)
+        section(root, "CÁCH ĐỌC DỰ ĐOÁN")
+        text(root, "• 0–10 giây: ưu tiên kiểm tra khu vực cuối cùng đã thấy.\n• 10–25 giây: đối thủ có thể đã đổi hướng hoặc vào bụi/rừng.\n• Trên 25 giây: thông tin cũ, không nên coi là vị trí hiện tại.\n\nHướng đi chỉ là ghi chú từ quan sát của bạn; ứng dụng không tự suy ra tọa độ thật.", 13f, white)
+        gap(root, 12)
+        text(root, "CÔNG CỤ HỖ TRỢ CHIẾN THUẬT HỢP LỆ — không overlay lên game, không đọc bộ nhớ, không hook/inject, không chặn gói tin.", 11f, muted)
     }
 
-    private fun timerCard(name: String, seconds: Int) {
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(10), dp(14), dp(10))
-            setBackgroundColor(panel)
+    private fun updateStatus(item: EnemyTracker) {
+        val seen = item.lastSeenAt ?: return
+        val elapsed = ((System.currentTimeMillis() - seen) / 1000L).coerceAtLeast(0L)
+        val heroName = item.hero.text.toString().trim().ifEmpty { "Tướng địch" }
+        val age = if (elapsed < 60) elapsed.toString() + " giây" else (elapsed / 60).toString() + " phút " + (elapsed % 60) + " giây"
+        val confidence = when {
+            elapsed <= 10 -> "MỚI — kiểm tra khu vực cuối cùng"
+            elapsed <= 25 -> "ĐANG CŨ ĐI — có thể đã đổi hướng"
+            else -> "CŨ — không đáng tin như vị trí hiện tại"
         }
-        card.addView(TextView(this).apply {
-            text = name + "  •  " + seconds + "s"
-            textSize = 16f
-            setTextColor(white)
-            setTypeface(null, Typeface.BOLD)
-        })
-        val time = TextView(this).apply {
-            text = format(seconds * 1000L)
-            textSize = 24f
-            setTextColor(green)
-            setPadding(0, dp(5), 0, dp(8))
-        }
-        labels[name] = time
-        card.addView(time)
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val start = Button(this).apply {
-            text = "BẮT ĐẦU"
-            setOnClickListener { startTimer(name, seconds) }
-        }
-        val reset = Button(this).apply {
-            text = "ĐẶT LẠI"
-            setOnClickListener {
-                timers.remove(name)?.cancel()
-                time.text = format(seconds * 1000L)
-            }
-        }
-        row.addView(start, weighted())
-        row.addView(reset, weighted())
-        card.addView(row)
-        root.addView(card, matchWidth())
-        gap(8)
+        item.status.text = heroName + " • Lần cuối thấy: " + item.lastSeenZone +
+            "\nĐã mất tầm nhìn: " + age + "\nGhi chú hướng: " + item.lastRoute + "\n" + confidence
+        item.status.setTextColor(if (elapsed <= 10) green else if (elapsed <= 25) Color.YELLOW else Color.LTGRAY)
     }
 
-    private fun startTimer(name: String, seconds: Int) {
-        timers.remove(name)?.cancel()
-        timers[name] = object : CountDownTimer(seconds * 1000L, 1000L) {
-            override fun onTick(left: Long) { labels[name]?.text = format(left) }
-            override fun onFinish() {
-                labels[name]?.text = "ĐẾN GIỜ!"
-                toast(name + ": hết giờ — hãy tự xác nhận trong trận.")
-            }
-        }.start()
+    private fun spinner(values: List<String>): Spinner {
+        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, values).apply {
+            setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        }
+        return Spinner(this).apply { this.adapter = adapter }
     }
 
-    private fun addSwitch(label: String, enabled: Boolean) {
-        root.addView(Switch(this).apply {
-            text = label
-            isChecked = enabled
-            setTextColor(white)
-            textSize = 14f
-            setPadding(0, dp(5), 0, dp(5))
-            setOnCheckedChangeListener { _, checked ->
-                toast(label + if (checked) ": đã bật" else ": đã tắt")
-            }
-        }, matchWidth())
+    private fun section(root: LinearLayout, value: String) {
+        text(root, value, 16f, green, true)
     }
 
-    private fun section(value: String) {
-        addText(value, 16f, green, true).setPadding(0, dp(4), 0, dp(8))
-    }
-
-    private fun addText(value: String, size: Float, color: Int, bold: Boolean = false): TextView {
-        val view = TextView(this).apply {
+    private fun text(root: LinearLayout, value: String, size: Float, color: Int, bold: Boolean = false) {
+        root.addView(TextView(this).apply {
             text = value
             textSize = size
             setTextColor(color)
             if (bold) setTypeface(null, Typeface.BOLD)
-            setPadding(0, dp(3), 0, dp(3))
-        }
-        root.addView(view, matchWidth())
-        return view
+            setPadding(0, dp(4), 0, dp(5))
+        }, matchWidth())
     }
 
-    private fun gap(height: Int) {
+    private fun gap(root: LinearLayout, height: Int) {
         root.addView(View(this), LinearLayout.LayoutParams(1, dp(height)))
     }
 
     private fun styleButton(button: Button) {
+        button.textSize = 11f
         button.setTextColor(white)
-        button.setBackgroundColor(Color.rgb(28, 111, 84))
+        button.setBackgroundColor(Color.rgb(27, 112, 83))
     }
 
-    private fun toast(message: String) {
-        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
-    }
-
-    private fun format(ms: Long): String {
-        val total = (ms / 1000L).coerceAtLeast(0L)
-        return String.format(Locale.US, "%02d:%02d", total / 60, total % 60)
-    }
-
-    private fun dp(value: Int): Int =
-        (value * resources.displayMetrics.density).toInt()
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private fun matchWidth() = LinearLayout.LayoutParams(
         LinearLayout.LayoutParams.MATCH_PARENT,
         LinearLayout.LayoutParams.WRAP_CONTENT
     )
 
-    private fun weighted() = LinearLayout.LayoutParams(
-        0,
-        LinearLayout.LayoutParams.WRAP_CONTENT,
-        1f
-    )
+    override fun onResume() {
+        super.onResume()
+        handler.removeCallbacks(refresh)
+        handler.post(refresh)
+    }
+
+    override fun onPause() {
+        handler.removeCallbacks(refresh)
+        super.onPause()
+    }
 
     override fun onDestroy() {
-        timers.values.forEach { it.cancel() }
-        timers.clear()
+        handler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
 }
