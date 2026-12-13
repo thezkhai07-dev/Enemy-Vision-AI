@@ -1,12 +1,15 @@
-# Enemy Vision AI
-Android prototype for screen-image analysis and floating visual markers.
+# AOV Map Assistant
 
-- Select Liên Quân Mobile or Free Fire (selection is informational in this prototype).
-- MediaProjection capture after explicit Android consent.
-- ML Kit pose detection and overlay boxes for sufficiently visible human poses.
-- No game-memory access, injection, or hidden-target inference.
+Android utility companion for Liên Quân Mobile. Provides manual tactical reminders, jungle timers, and an in-app minimap layout preview.
 
-## Limitations
-This prototype detects human-like poses, not enemies. It cannot reliably distinguish opponents from teammates, NPCs, or spectators. Game-specific labeled data and a trained classifier are required. Fully occluded characters are not inferred. Real-device, landscape, and performance testing remain necessary.
+## Features
+- Manual objective countdown timers.
+- Optional in-app tactical reminder toggles.
+- Minimap preview size controls.
+- Team tactical notes.
 
-GitHub Actions builds a debug APK on pushes to main or manual dispatch.
+## Fair-play and privacy
+No game-memory access, injection, packet interception, game-file modification, screen capture, or hidden-enemy inference. No fog-of-war bypass or tracking of unseen opponents. Timers are started and reset manually.
+
+## Build
+GitHub Actions builds a debug APK on pushes to main and on manual dispatch. Download the AOV-Map-Assistant-debug artifact from the completed workflow run.

@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "EnemyVisionAI"
+rootProject.name = "AOVMapAssistant"
 include(":app")

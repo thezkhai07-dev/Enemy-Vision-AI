@@ -1,4 +1,4 @@
-name: Build Enemy Vision AI APK
+name: Build AOV Map Assistant APK
 on:
   push:
     branches: [ main ]
@@ -17,9 +17,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: gradle assembleDebug --stacktrace
+      - name: Build debug APK
+        run: gradle assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4
         with:
-          name: Enemy-Vision-AI-debug
+          name: AOV-Map-Assistant-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
